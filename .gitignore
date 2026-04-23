@@ -1,0 +1,50 @@
+# Data files (not shared due to privacy restrictions)
+*.csv
+*.npy
+*.npz
+*.h5
+*.hdf5
+*.mat
+*.fif
+*.edf
+*.bdf
+*.set
+*.fdt
+
+# Large model weights
+*.bin
+*.safetensors
+*.pt
+*.pth
+
+# Results and outputs
+results_*/
+outputs/
+figures_out/
+*.png
+*.pdf
+*.svg
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+env/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/
+.idea/
+
+# Word documents (manuscript drafts)
+*.docx
+*.doc

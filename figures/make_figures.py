@@ -126,7 +126,7 @@ p600_stats = group_stats('p600')
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# FIGURE 1 — ERP double dissociation (2×2)
+# FIGURE 1 — ERP slope difference (2×2)
 # ════════════════════════════════════════════════════════════════════════════
 print('Generating Figure 1 …')
 fig1, axes = plt.subplots(2, 2, figsize=(12, 10))
@@ -156,7 +156,7 @@ ax.set_title(f'A.  N400 & P600 × Cloze\nN400: F={F_n4:.2f}, p={p_n4:.3f}  |  P6
              fontsize=10)
 ax.legend(fontsize=10)
 
-# ── Panel B: double dissociation line plot ──────────────────────────────────
+# ── Panel B: slope difference line plot ─────────────────────────────────────
 ax = axes[0, 1]
 x_pos = np.arange(len(CLOZE_LEVELS))
 ax.plot(x_pos, n4_m, 'o-', color=COLOR_N400, lw=2, ms=8, label='N400')
@@ -179,7 +179,7 @@ n4_arr = np.array(n4_m); p6_arr = np.array(p6_m)
 n4_slope = n4_arr[2] - n4_arr[0]
 p6_slope = p6_arr[2] - p6_arr[0]
 slope_diff = p6_slope - n4_slope
-ax.set_title(f'B.  Double Dissociation\nN400 slope={n4_slope:+.2f} µV  |  P600 slope={p6_slope:+.2f} µV\nSlope diff={slope_diff:+.2f} µV',
+ax.set_title(f'B.  Slope Difference\nN400 slope={n4_slope:+.2f} µV  |  P600 slope={p6_slope:+.2f} µV\nSlope diff={slope_diff:+.2f} µV',
              fontsize=10)
 ax.legend(fontsize=10)
 
@@ -215,7 +215,7 @@ ax.set_ylabel('P600 Amplitude (µV)', fontsize=11)
 ax.set_title(f'D.  P600 ~ Cloze (word-level)\nr={r_p6:.3f}, p={p_p6_c:.2e}', fontsize=10)
 ax.legend(fontsize=9, markerscale=2)
 
-fig1.suptitle('Figure 1  —  ERP Double Dissociation (N400 & P600 × Cloze Probability)',
+fig1.suptitle('Figure 1  —  ERP Slope Difference (N400 & P600 × Cloze Probability)',
               fontsize=13, fontweight='bold', y=0.98)
 out1 = OUT_DIR / 'figure1_erp_dissociation.png'
 fig1.savefig(out1, dpi=300, bbox_inches='tight')

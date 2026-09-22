@@ -1,7 +1,11 @@
 """
 encoding_model_v2.py  –  DERCo Encoding Model (Fixed)
 1. Global PCA per layer (fit on all words, transform each group)
-2. Observed R²: nested CV — outer KFold(5) × inner RidgeCV(5), no data leakage
+   NOTE: the PCA basis is fit on all words before the split, so it is NOT
+   fully held out — an unsupervised (mild) leak. The regression CV below is
+   leak-free. Magnitude quantified in pca_sensitivity.py; report as Table S1.
+2. Observed R²: nested CV — outer KFold(5) × inner RidgeCV(5);
+   the regression step is leak-free (alpha chosen inside each outer fold)
 3. Perm test: outer folds fixed; alpha pre-selected from observed data per fold,
    then fixed Ridge for each perm (valid approximation, ~30x faster than full nested perm)
 4. Bootstrap: nested CV per resample, boot_r2 stored for group contrast tests
@@ -15,7 +19,7 @@ from pathlib import Path
 from scipy import stats
 from sklearn.decomposition import PCA
 from sklearn.linear_model import Ridge, RidgeCV
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, GroupKFold
 from sklearn.metrics import r2_score
 from statsmodels.stats.multitest import fdrcorrection
 from joblib import Parallel, delayed
@@ -117,7 +121,8 @@ else:
 
 # ──────────────────────────────────────────────
 # WORKER
-# Observed R²: nested CV (outer KFold × inner RidgeCV) — no leakage
+# Observed R²: nested CV (outer KFold × inner RidgeCV) — regression leak-free;
+# the global PCA basis above is not held out (mild unsupervised leak).
 # Perm test:   fixed outer splits + per-fold alpha from observed data,
 #              then plain Ridge per perm  (~30x faster, valid approximation)
 # Bootstrap:   nested CV per resample, returns full boot_r2 array
@@ -125,7 +130,7 @@ else:
 def run_task(l, g, Xr, y, seed, N_PERM, N_BOOT, ALPHAS, CV_FOLDS):
     import numpy as np
     from sklearn.linear_model import Ridge, RidgeCV
-    from sklearn.model_selection import KFold
+    from sklearn.model_selection import KFold, GroupKFold
     from sklearn.metrics import r2_score
     from scipy import stats
 
@@ -172,8 +177,9 @@ def run_task(l, g, Xr, y, seed, N_PERM, N_BOOT, ALPHAS, CV_FOLDS):
             boot_r2[bi] = np.nan
             continue
         yb, Xrb   = y[idx], Xr[idx]
-        b_splits  = list(KFold(CV_FOLDS, shuffle=True,
-                               random_state=int(rng.integers(0,2**31))).split(Xrb))
+        # Group by ORIGINAL index: bootstrap copies of the same word must not
+        # straddle train/test (else the model has seen its own test rows).
+        b_splits  = list(GroupKFold(CV_FOLDS).split(Xrb, groups=idx))
         fold_r2_b = np.empty(CV_FOLDS)
         for fi2, (tr, te) in enumerate(b_splits):
             ridge_b = Ridge(alpha=fold_alphas[fi2 % CV_FOLDS])

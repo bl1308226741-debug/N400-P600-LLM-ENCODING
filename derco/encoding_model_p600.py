@@ -11,7 +11,7 @@ from pathlib import Path
 from scipy import stats
 from sklearn.decomposition import PCA
 from sklearn.linear_model import Ridge, RidgeCV
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, GroupKFold
 from sklearn.metrics import r2_score
 from statsmodels.stats.multitest import fdrcorrection
 from joblib import Parallel, delayed
@@ -98,7 +98,7 @@ else:
 def run_layer(l, Xr, y, seed, N_PERM, N_BOOT, ALPHAS, CV_FOLDS):
     import numpy as np
     from sklearn.linear_model import Ridge, RidgeCV
-    from sklearn.model_selection import KFold
+    from sklearn.model_selection import KFold, GroupKFold
     from sklearn.metrics import r2_score
     from scipy import stats
 
@@ -141,9 +141,9 @@ def run_layer(l, Xr, y, seed, N_PERM, N_BOOT, ALPHAS, CV_FOLDS):
             boot_r2[bi] = np.nan; continue
         yb, Xrb = y[idx], Xr[idx]
         fb = np.empty(CV_FOLDS)
+        # Group by original index: bootstrap copies must not straddle folds.
         for fi2, (tr, te) in enumerate(
-                KFold(CV_FOLDS, shuffle=True,
-                      random_state=int(rng.integers(0,2**31))).split(Xrb)):
+                GroupKFold(CV_FOLDS).split(Xrb, groups=idx)):
             ridge_b = Ridge(alpha=fold_alphas[fi2 % CV_FOLDS])
             ridge_b.fit(Xrb[tr], yb[tr])
             fb[fi2] = r2_score(yb[te], ridge_b.predict(Xrb[te]))

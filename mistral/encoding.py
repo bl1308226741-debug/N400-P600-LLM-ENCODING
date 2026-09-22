@@ -16,7 +16,7 @@ from pathlib import Path
 from scipy import stats
 from sklearn.decomposition import PCA
 from sklearn.linear_model import RidgeCV
-from sklearn.model_selection import KFold
+from sklearn.model_selection import KFold, GroupKFold
 from sklearn.metrics import r2_score
 from statsmodels.stats.multitest import fdrcorrection
 import torch
@@ -158,8 +158,8 @@ def run_layer_gpu(l, Xr, y, seed, device):
             boot_r2[bi] = np.nan
             continue
         yb, Xrb  = y[idx], Xr[idx]
-        b_splits = list(KFold(CV_FOLDS, shuffle=True,
-                              random_state=int(rng.integers(0, 2**31))).split(Xrb))
+        # Group by original index: bootstrap copies must not straddle folds.
+        b_splits = list(GroupKFold(CV_FOLDS).split(Xrb, groups=idx))
         yb_pred  = np.empty(len(yb))
         for fi2, (tr, te) in enumerate(b_splits):
             yb_pred[te] = ridge_predict_gpu(

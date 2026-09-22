@@ -2,19 +2,23 @@
 """
 Extract hidden-state activations from Llama 3.2 3B for DERCo stimuli.
 Output format identical to existing llm_activations/:
-  article_X.pkl -> {'activations': {word_pos: np.array(n_layers, hidden_dim)}}
+  article_X.pkl -> {'word_pos_list': [(word, pos), ...],
+                    'activations': {word_pos: np.array(n_layers, hidden_dim)}}
 Llama 3.2 3B: 28 transformer layers (layer 0 = embedding, layers 1-27 = transformer)
+
+[FIX 2026-09-16]
+  - 读取已有 8B pkl 中的 'word_pos_list'（此前误用不存在的 'text'/'words' 键，
+    导致所有文章被静默跳过、脚本不产出任何结果）。
+  - 改为整篇一次前向 + 字符区间映射（与 pipeline.py 的 8B 提取方法一致，避免逐词重算）。
 """
 import sys, os, pickle, time
 import numpy as np
-import pandas as pd
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding='utf-8', line_buffering=True)
 
 MODEL_ID  = 'LLM-Research/Llama-3.2-3B'
 BASE      = Path('/root/autodl-tmp/derco_pipeline')
-CSV       = BASE / 'results_v3' / 'n400_p600_roi.csv'
 OUT_DIR   = BASE / 'llm_activations_llama32'
 MODEL_DIR = Path('/root/autodl-tmp/models/llama32-3b')
 OUT_DIR.mkdir(parents=True, exist_ok=True)
@@ -26,9 +30,7 @@ if not (MODEL_DIR / 'config.json').exists():
     try:
         from modelscope import snapshot_download
         path = snapshot_download(MODEL_ID, cache_dir='/root/autodl-tmp/models/modelscope_cache')
-        import shutil
         if Path(path) != MODEL_DIR:
-            # symlink or copy
             if not MODEL_DIR.exists() or not any(MODEL_DIR.iterdir()):
                 MODEL_DIR.rmdir()
                 os.symlink(path, MODEL_DIR)
@@ -65,27 +67,15 @@ model.eval()
 print(f'Model loaded in {time.time()-t0:.1f}s', flush=True)
 print(f'Model config: {model.config.num_hidden_layers} hidden layers, hidden_size={model.config.hidden_size}', flush=True)
 
-n_layers_model = model.config.num_hidden_layers  # 28 for Llama 3.2 3B
-# total layers with embedding = n_layers_model + 1
 
-# ── Load DERCo word list ───────────────────────────────────────────────────────
-df_raw  = pd.read_csv(CSV)
-df_word = df_raw.groupby(['article_idx','word_pos','level','p_cloze'],
-                          as_index=False)[['n400','p600']].mean()
-print(f'DERCo: {len(df_word)} word-level rows across {df_word["article_idx"].nunique()} articles', flush=True)
-
-# ── Load article texts ─────────────────────────────────────────────────────────
-# Articles are stored in the existing activation pkl files (we read text from EEG data)
-# We need the actual stimulus text. Load from existing activations word ordering.
-# Strategy: reconstruct word list from EEG CSV word_pos ordering.
-
+# ── Extract per article ───────────────────────────────────────────────────────
 def extract_article_activations(article_idx):
     out_path = OUT_DIR / f'article_{article_idx}.pkl'
     if out_path.exists():
         print(f'  article_{article_idx}: already exists, skipping', flush=True)
         return
 
-    # Load existing pkl to get the word tokens (they were stored with the 8B model)
+    # 已有 8B 激活：提供词表（word_pos_list）与需要覆盖的词位置
     existing_pkl = BASE / 'llm_activations' / f'article_{article_idx}.pkl'
     if not existing_pkl.exists():
         print(f'  article_{article_idx}: no existing pkl, skipping', flush=True)
@@ -94,50 +84,57 @@ def extract_article_activations(article_idx):
     with open(existing_pkl, 'rb') as f:
         existing = pickle.load(f)
 
-    word_positions = sorted(existing['activations'].keys())
-    words = existing.get('words', {})  # {word_pos: token_string} if stored
-    full_text = existing.get('text', '')
-
-    print(f'  article_{article_idx}: {len(word_positions)} words', flush=True)
-
-    # We need to re-tokenize and extract. Use same approach:
-    # feed the full article prefix up to each word, extract hidden states at the last token.
-    if full_text:
-        # Tokenize full text, find word boundaries
-        words_list = full_text.split()
-    elif words:
-        words_list = [words.get(i, '') for i in range(max(words.keys())+1)]
-    else:
-        print(f'  article_{article_idx}: no text stored, trying token reconstruction', flush=True)
-        # Fall back: can't reconstruct, skip
+    # [FIX] 真实格式：word_pos_list = [(word, pos), ...]（按位置排序）
+    word_pos_list = existing.get('word_pos_list')
+    if not word_pos_list:
+        print(f'  article_{article_idx}: no word_pos_list in existing pkl, skipping', flush=True)
         return
+    word_pos_list = sorted(word_pos_list, key=lambda x: x[1])
+    words = [w for w, _ in word_pos_list]
+    full_text = ' '.join(words)
+    print(f'  article_{article_idx}: {len(words)} words, text length={len(full_text)}', flush=True)
 
+    # 整篇一次前向（与 pipeline.py 的 8B 提取方法一致）
+    enc = tokenizer(full_text, return_tensors='pt', return_offsets_mapping=True)
+    input_ids = enc['input_ids'].to(model.device)
+    offsets   = enc['offset_mapping'][0].tolist()  # (n_tokens, 2)
+
+    with torch.no_grad():
+        outputs = model(input_ids=input_ids, output_hidden_states=True)
+    hidden_states = outputs.hidden_states  # len = n_layers_model + 1
+
+    # 每个词的字符区间（与 ' '.join(words) 严格一致）
+    char_spans = []
+    cpos = 0
+    for w in words:
+        char_spans.append((cpos, cpos + len(w)))
+        cpos += len(w) + 1  # 空格
+
+    def find_token_span(cs, ce):
+        return [i for i, (ts, te) in enumerate(offsets) if te > cs and ts < ce]
+
+    # 每个词取“最后一个子词 token”的隐藏状态（与 8B 提取约定一致）
     activations = {}
-    for i, wp in enumerate(word_positions):
-        # Build context: all words up to and including word at wp
-        # wp is 0-indexed word position in article
-        if wp >= len(words_list):
+    for (w, pos), (cs, ce) in zip(word_pos_list, char_spans):
+        toks = find_token_span(cs, ce)
+        if not toks:
             continue
-        context = ' '.join(words_list[:wp+1])
+        last_tok = toks[-1]
+        act = np.stack([
+            h[0, last_tok, :].cpu().float().numpy()
+            for h in hidden_states
+        ], axis=0)
+        activations[pos] = act.astype(np.float32)
 
-        inputs = tokenizer(context, return_tensors='pt').to(model.device)
-        with torch.no_grad():
-            outputs = model(**inputs, output_hidden_states=True)
-
-        # hidden_states: tuple of (n_layers+1) tensors, each (1, seq_len, hidden_size)
-        # Take last token position, all layers
-        hidden = outputs.hidden_states  # len = n_layers_model + 1
-        # stack: (n_layers+1, hidden_size)
-        act = np.stack([h[0, -1, :].cpu().float().numpy() for h in hidden], axis=0)
-        activations[wp] = act.astype(np.float32)
-
-        if (i+1) % 50 == 0:
-            print(f'    {i+1}/{len(word_positions)} words done', flush=True)
-
-    result = {'activations': activations, 'model': MODEL_ID, 'n_layers': act.shape[0]}
+    result = {'word_pos_list': word_pos_list,
+              'activations': activations,
+              'model': MODEL_ID,
+              'n_layers': len(hidden_states)}
     with open(out_path, 'wb') as f:
         pickle.dump(result, f)
-    print(f'  Saved article_{article_idx}: {len(activations)} words, shape={act.shape}', flush=True)
+    print(f'  Saved article_{article_idx}: {len(activations)} words, '
+          f'layers={len(hidden_states)}, hidden={hidden_states[0].shape[-1]}', flush=True)
+
 
 print('\nExtracting activations...', flush=True)
 for ai in range(5):

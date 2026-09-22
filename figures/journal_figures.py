@@ -65,7 +65,7 @@ def sig_stars(p):
     return 'n.s.'
 
 # ═══════════════════════════════════════════════════════════════
-# Figure 1 — ERP double dissociation
+# Figure 1 — ERP slope difference
 # ═══════════════════════════════════════════════════════════════
 print('Figure 1 ...')
 CSV = BASE / 'results_v3' / 'n400_p600_roi.csv'
@@ -121,7 +121,7 @@ ax.legend(fontsize=6.5, loc='upper left')
 despine(ax)
 panel_label(ax, 'B', x=-0.14)
 
-fig.suptitle('ERP Double Dissociation: N400 & P600 x Cloze Probability (DERCo, N=22)',
+fig.suptitle('ERP Slope Difference: N400 & P600 x Cloze Probability (DERCo, N=22)',
              fontsize=8, fontweight='bold')
 fig.savefig(OUT / 'Figure1_erp_dissociation.png')
 plt.close(fig)

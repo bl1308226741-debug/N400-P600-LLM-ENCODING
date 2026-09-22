@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Compute GPT-2 small surprisal for each DERCo target word.
+Compute GPT-2 medium surprisal for each DERCo target word.
 Surprisal = -log2 P(word_t | word_1, ..., word_{t-1})
 Output: results_v3/gpt2_surprisal.csv  [article_idx, word_pos, gpt2_surprisal]
 Runtime: ~2-5 minutes on GPU.
@@ -21,7 +21,7 @@ MODEL_NAME = '/root/autodl-tmp/gpt2_medium'
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 print(f'Device: {device}')
 
-print('Loading GPT-2 small ...')
+print('Loading GPT-2 medium ...')
 tokenizer = GPT2TokenizerFast.from_pretrained(MODEL_NAME)
 model     = GPT2LMHeadModel.from_pretrained(MODEL_NAME).to(device)
 model.eval()

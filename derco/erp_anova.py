@@ -3,7 +3,8 @@ DERCo Comprehensive Analysis v3
 Adds on top of v2:
   - ROI electrodes: Cz, CPz, Pz, CP1, CP2 (confirmed from DERCo montage)
   - P600 window 600-1000ms analysis + cloze stratification
-  - P600 vs N400 double-dissociation test (2×3 ANOVA: component × cloze)
+  - P600 vs N400 slope-difference test (linregress slope + bootstrap on the
+    slope difference; this is NOT a 2×3 mixed ANOVA — see audit item A4)
   - Topomaps: N400 (300-500ms) and P600 (600-1000ms) per cloze group
   - RSA permutation test upgraded to 10000 iterations with joblib parallel
 """
@@ -253,13 +254,14 @@ for i,(a,b) in enumerate(pairs):
     print(f'  {a} vs {b}: t={t_p6[i][0]:.3f}, p_FDR={pfdr_p6[i]:.4f}, sig={rej_p6[i]}')
 
 # ══════════════════════════════════════════════
-# PART 2 – P600 double dissociation
+# PART 2 – P600 vs N400 slope difference
 # ══════════════════════════════════════════════
 print('\n' + '='*62)
-print('PART 2: P600 double dissociation analysis')
+print('PART 2: P600 vs N400 slope-difference analysis')
 print('='*62)
 
-# 2×3 mixed ANOVA: component (N400 vs P600) × cloze group
+# Slope-difference test: N400 slope − P600 slope over cloze rank, bootstrap CI.
+# NOT a 2×3 mixed ANOVA (no component×cloze interaction term is fit). See audit A4.
 df_wide = word_mean[['level','n400_mean','p600_mean']].copy()
 df_wide_long = pd.melt(df_wide, id_vars=['level'],
                         value_vars=['n400_mean','p600_mean'],
@@ -576,32 +578,110 @@ for col in ['p_cloze','WordFrequency','NumberOfLetters','surprisal']:
     mu = df_lmm[col].mean(); sd = df_lmm[col].std()
     df_lmm[f'{col}_z'] = (df_lmm[col]-mu)/(sd+1e-9)
 
-print('\n--- N400 LMM ---')
+# [FIX 2026-09-16] LMM 拆成"主模型 + 稳健模型"两个公式：原先把 p_cloze_z 与 surprisal_z
+
+# 放进同一个模型，二者互为单调变换、高度共线，单独系数不可解释。res_n4 / res_p6 保留为主模型结果（供图 J/L 使用）。
+
+print('\n--- N400 LMM (main: p_cloze) ---')
+
 try:
-    md_n4 = smf.mixedlm('n400 ~ p_cloze_z + WordFrequency_z + NumberOfLetters_z + surprisal_z',
+
+    md_n4 = smf.mixedlm('n400 ~ p_cloze_z + WordFrequency_z + NumberOfLetters_z',
+
                           df_lmm, groups=df_lmm['subject'])
+
     res_n4 = md_n4.fit(reml=True)
+
     fe = res_n4.fe_params; se = res_n4.bse_fe
+
     tv = fe/se; pv = 2*(1-stats.t.cdf(np.abs(tv), df=res_n4.df_resid))
+
     for name in fe.index:
+
         print(f'  {name:<30} β={fe[name]:+.4f}  SE={se[name]:.4f}  t={tv[name]:+.3f}  p={pv[name]:.4f}')
+
     lmm_ok = True
+
 except Exception as e:
+
     print(f'  N400 LMM error: {e}'); lmm_ok = False
 
-print('\n--- P600 LMM ---')
-df_lmm_p6 = df_lmm.copy()
+
+
+print('\n--- N400 LMM (robustness: surprisal) ---')
+
 try:
-    md_p6 = smf.mixedlm('p600 ~ p_cloze_z + WordFrequency_z + NumberOfLetters_z + surprisal_z',
-                          df_lmm_p6, groups=df_lmm_p6['subject'])
-    res_p6 = md_p6.fit(reml=True)
-    fe_p6 = res_p6.fe_params; se_p6 = res_p6.bse_fe
-    tv_p6 = fe_p6/se_p6; pv_p6 = 2*(1-stats.t.cdf(np.abs(tv_p6), df=res_p6.df_resid))
-    for name in fe_p6.index:
-        print(f'  {name:<30} β={fe_p6[name]:+.4f}  SE={se_p6[name]:.4f}  t={tv_p6[name]:+.3f}  p={pv_p6[name]:.4f}')
-    lmm_p6_ok = True
+
+    md_n4s = smf.mixedlm('n400 ~ surprisal_z + WordFrequency_z + NumberOfLetters_z',
+
+                           df_lmm, groups=df_lmm['subject'])
+
+    res_n4s = md_n4s.fit(reml=True)
+
+    fe_s = res_n4s.fe_params; se_s = res_n4s.bse_fe
+
+    tv_s = fe_s/se_s; pv_s = 2*(1-stats.t.cdf(np.abs(tv_s), df=res_n4s.df_resid))
+
+    for name in fe_s.index:
+
+        print(f'  {name:<30} β={fe_s[name]:+.4f}  SE={se_s[name]:.4f}  t={tv_s[name]:+.3f}  p={pv_s[name]:.4f}')
+
 except Exception as e:
+
+    print(f'  N400 LMM (surprisal) error: {e}')
+
+
+
+print('\n--- P600 LMM (main: p_cloze) ---')
+
+df_lmm_p6 = df_lmm.copy()
+
+try:
+
+    md_p6 = smf.mixedlm('p600 ~ p_cloze_z + WordFrequency_z + NumberOfLetters_z',
+
+                          df_lmm_p6, groups=df_lmm_p6['subject'])
+
+    res_p6 = md_p6.fit(reml=True)
+
+    fe_p6 = res_p6.fe_params; se_p6 = res_p6.bse_fe
+
+    tv_p6 = fe_p6/se_p6; pv_p6 = 2*(1-stats.t.cdf(np.abs(tv_p6), df=res_p6.df_resid))
+
+    for name in fe_p6.index:
+
+        print(f'  {name:<30} β={fe_p6[name]:+.4f}  SE={se_p6[name]:.4f}  t={tv_p6[name]:+.3f}  p={pv_p6[name]:.4f}')
+
+    lmm_p6_ok = True
+
+except Exception as e:
+
     print(f'  P600 LMM error: {e}'); lmm_p6_ok = False
+
+
+
+print('\n--- P600 LMM (robustness: surprisal) ---')
+
+try:
+
+    md_p6s = smf.mixedlm('p600 ~ surprisal_z + WordFrequency_z + NumberOfLetters_z',
+
+                           df_lmm_p6, groups=df_lmm_p6['subject'])
+
+    res_p6s = md_p6s.fit(reml=True)
+
+    fe_p6s = res_p6s.fe_params; se_p6s = res_p6s.bse_fe
+
+    tv_p6s = fe_p6s/se_p6s; pv_p6s = 2*(1-stats.t.cdf(np.abs(tv_p6s), df=res_p6s.df_resid))
+
+    for name in fe_p6s.index:
+
+        print(f'  {name:<30} β={fe_p6s[name]:+.4f}  SE={se_p6s[name]:.4f}  t={tv_p6s[name]:+.3f}  p={pv_p6s[name]:.4f}')
+
+except Exception as e:
+
+    print(f'  P600 LMM (surprisal) error: {e}')
+
 
 # RSA LMM
 rsa_long_rows = []
@@ -712,7 +792,7 @@ print('='*62)
 fig = plt.figure(figsize=(28, 22))
 gs  = gridspec.GridSpec(4, 4, figure=fig, hspace=0.55, wspace=0.42)
 
-# Row 0: N400 & P600 group bars + double dissociation
+# Row 0: N400 & P600 group bars + slope difference
 ax = fig.add_subplot(gs[0, 0])
 x  = np.arange(3); w = 0.35
 mn4 = [group_n4.loc[lv,'mean'] for lv in CLOZE_LEVELS]
@@ -740,8 +820,8 @@ ax.fill_between(x2, [mp6[i]-sp6[i] for i in range(3)],
                     [mp6[i]+sp6[i] for i in range(3)], alpha=0.2, color='#e74c3c')
 ax.set_xticks(x2); ax.set_xticklabels(CLOZE_LEVELS, fontsize=9)
 ax.axhline(0, color='gray', lw=0.5, ls=':')
-diss_label = f'Dissociation: {"YES" if dissociation_exists else "NO"}\n(Δslope={slope_diff:+.3f}, p={p_diss_boot:.3f})'
-ax.set_title(f'B. Double Dissociation\n{diss_label}', fontsize=9)
+diss_label = f'Slope difference: {"YES" if dissociation_exists else "NO"}\n(Δslope={slope_diff:+.3f}, p={p_diss_boot:.3f})'
+ax.set_title(f'B. N400 vs P600 Slope Difference\n{diss_label}', fontsize=9)
 ax.set_ylabel('Amplitude (µV)'); ax.legend(fontsize=8)
 
 # C: Word-level scatter N400 ~ p_cloze
@@ -839,11 +919,11 @@ ax.legend(fontsize=8)
 
 ax = fig.add_subplot(gs[2, 3])
 try:
-    predictors = ['p_cloze_z','WordFrequency_z','NumberOfLetters_z','surprisal_z']
+    predictors = ['p_cloze_z','WordFrequency_z','NumberOfLetters_z']
     betas = [res_n4.fe_params[p] for p in predictors]
     ses   = [res_n4.bse_fe[p] for p in predictors]
-    labels_lmm = ['p_cloze','Word\nfreq','Word\nlen','Surprisal']
-    colors_lmm = ['#3498db','#9b59b6','#e67e22','#e74c3c']
+    labels_lmm = ['p_cloze','Word\nfreq','Word\nlen']
+    colors_lmm = ['#3498db','#9b59b6','#e67e22']
     ax.barh(labels_lmm, betas, xerr=[1.96*s for s in ses], color=colors_lmm,
             alpha=0.8, edgecolor='black', capsize=4)
     ax.axvline(0, color='black', lw=0.8, ls='--')
@@ -866,7 +946,7 @@ ax.legend(fontsize=7, markerscale=2)
 
 ax = fig.add_subplot(gs[3, 1])
 try:
-    predictors_p6 = ['p_cloze_z','WordFrequency_z','NumberOfLetters_z','surprisal_z']
+    predictors_p6 = ['p_cloze_z','WordFrequency_z','NumberOfLetters_z']
     betas_p6 = [res_p6.fe_params[p] for p in predictors_p6]
     ses_p6   = [res_p6.bse_fe[p] for p in predictors_p6]
     ax.barh(labels_lmm, betas_p6, xerr=[1.96*s for s in ses_p6],

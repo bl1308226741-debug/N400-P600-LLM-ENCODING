@@ -271,7 +271,8 @@ try:
         return sse
     xp       = np.arange(n_p, dtype=float)
     drift_bp = int(np.argmin([sse_pw(bp,xp,drift_arr) for bp in range(2,n_p-2)]))+2
-    r_dr, p_dr = stats.pearsonr(drift_arr, r2_all[:n_p])
+    r_dr, p_dr = stats.pearsonr(drift_arr, r2_all[:n_p])          # source layer L_l
+    r_dr_t, p_dr_t = stats.pearsonr(drift_arr, r2_all[1:n_p+1])   # target layer L_l+1
     drift_low  = df_dft['drift_low'].values.mean()
     drift_high = df_dft['drift_high'].values.mean()
     drift_ok   = True
@@ -282,7 +283,8 @@ except Exception as e:
 print('\n1. Drift analysis:')
 if drift_ok:
     print(f'   Piecewise breakpoint:        L{drift_bp}  (dist to L10: {abs(drift_bp-10)})')
-    print(f'   Drift vs R² Pearson:         r={r_dr:.3f}  p={p_dr:.4f}')
+    print(f'   Drift vs R² Pearson (src):   r={r_dr:.3f}  p={p_dr:.4f}')
+    print(f'   Drift vs R² Pearson (tgt):   r={r_dr_t:.3f}  p={p_dr_t:.4f}')
     print(f'   Low vs High mean drift:      {drift_low:.4f} vs {drift_high:.4f}  '
           f'(Δ={drift_low-drift_high:+.4f})')
 

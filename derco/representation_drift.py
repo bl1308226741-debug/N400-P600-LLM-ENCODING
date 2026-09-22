@@ -59,7 +59,8 @@ print(f'  {n_words} words, {n_layers} layers → {n_pairs} transitions')
 # ──────────────────────────────────────────────
 df_enc    = pd.read_csv(ENC_CSV)
 r2_all    = df_enc[df_enc['group']=='all'].sort_values('layer')['r2'].values  # (33,)
-r2_pairs  = r2_all[:n_pairs]   # L0…L31 for correlation with drift
+r2_pairs  = r2_all[:n_pairs]         # L0…L31: drift[l] paired with SOURCE layer R²
+r2_pairs_next = r2_all[1:n_pairs+1]  # L1…L32: drift[l] paired with TARGET layer R²
 
 # ──────────────────────────────────────────────
 # COMPUTE DRIFT  (vectorized cosine distance)
@@ -119,9 +120,14 @@ print(f'  Piecewise breakpoint: L{best_bp}  |  dist to L10 = {dist_to_L10} layer
 # ──────────────────────────────────────────────
 # DRIFT vs R² CORRELATION
 # ──────────────────────────────────────────────
+# The pairing is not neutral: drift[l] spans L_l -> L_l+1. Report both the
+# source-layer pairing (primary) and the target-layer pairing (robustness).
 r_dr, p_dr = stats.pearsonr(drift_mean_all, r2_pairs)
-print(f'  Drift vs R²: r={r_dr:.3f}  p={p_dr:.4f}  '
+r_dr_t, p_dr_t = stats.pearsonr(drift_mean_all, r2_pairs_next)
+print(f'  Drift vs R² (source L_l):   r={r_dr:.3f}  p={p_dr:.4f}  '
       f'(CANN predicts r<0: {"✓" if r_dr<0 else "✗"})')
+print(f'  Drift vs R² (target L_l+1): r={r_dr_t:.3f}  p={p_dr_t:.4f}  '
+      f'(CANN predicts r<0: {"✓" if r_dr_t<0 else "✗"})')
 
 # ──────────────────────────────────────────────
 # SAVE CSV
@@ -135,6 +141,8 @@ pd.DataFrame({
     'drift_low':    drift_group['low'],
     'drift_medium': drift_group['medium'],
     'drift_high':   drift_group['high'],
+    'r2_source':    r2_pairs,       # drift[l] vs R²(L_l)    (primary pairing)
+    'r2_target':    r2_pairs_next,  # drift[l] vs R²(L_l+1)  (robustness pairing)
 }).to_csv(OUT_DIR / 'drift_results.csv', index=False)
 print(f'Saved: {OUT_DIR}/drift_results.csv')
 

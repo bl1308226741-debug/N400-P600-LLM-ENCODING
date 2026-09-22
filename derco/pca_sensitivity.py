@@ -89,7 +89,7 @@ def compare_pca_methods(X_raw, y, layer_idx, seed=SEED):
 
 # ── run for both targets and both layers ─────────────────────────────────────
 print('\nRunning Global vs Nested PCA comparison …')
-print(f'{"Layer":>6}  {"Target":>6}  {"Global R²":>10}  {"Nested R²":>10}  {"Diff %":>8}')
+print(f'{"Layer":>6}  {"Target":>6}  {"Global R²":>10}  {"Nested R²":>10}  {"dR2(abs)":>9}  {"Diff %":>8}')
 print('-' * 52)
 
 results = []
@@ -98,18 +98,25 @@ for l in TEST_LAYERS:
     for target_name, y in [('N400', y_n400), ('P600', y_p600)]:
         t0 = time.time()
         g_r2, n_r2 = compare_pca_methods(X_raw, y, l)
-        diff_pct = abs(n_r2 - g_r2) / (abs(g_r2) + 1e-9) * 100
+        diff_abs = abs(n_r2 - g_r2)                        # 绝对差（R² 单位，稳定）
+        diff_pct = diff_abs / (abs(g_r2) + 1e-9) * 100     # 相对差（%），g_r2≈0 时不稳定
         elapsed  = time.time() - t0
-        print(f'  L{l:02d}   {target_name:>6}  {g_r2:10.4f}  {n_r2:10.4f}  {diff_pct:7.1f}%  ({elapsed:.1f}s)')
+        print(f'  L{l:02d}   {target_name:>6}  {g_r2:10.4f}  {n_r2:10.4f}  {diff_abs:9.4f}  {diff_pct:7.1f}%  ({elapsed:.1f}s)')
         results.append(dict(layer=l, target=target_name,
-                            global_r2=g_r2, nested_r2=n_r2, diff_pct=diff_pct))
+                            global_r2=g_r2, nested_r2=n_r2,
+                            diff_abs=diff_abs, diff_pct=diff_pct))
 
 # ── verdict ───────────────────────────────────────────────────────────────────
+max_abs  = max(r['diff_abs'] for r in results)
 max_diff = max(r['diff_pct'] for r in results)
+unstable = [r for r in results if abs(r['global_r2']) < 0.02]
 print('\n' + '=' * 52)
 print('VERDICT')
 print('=' * 52)
-print(f'  Maximum R² difference: {max_diff:.1f}%')
+print(f'  Maximum R² difference: abs dR2 = {max_abs:.4f}, relative = {max_diff:.1f}%')
+if unstable:
+    print(f'  NOTE: relative % is unstable where global R²≈0 '
+          f'({len(unstable)}/{len(results)} cells); use abs dR2 there.')
 if max_diff > 15:
     print('  ⚠  Difference > 15% — recommend FULL RERUN with nested PCA.')
     print('  → Proceed with Task 2 (refit all 33 layers).')
